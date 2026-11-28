@@ -62,7 +62,8 @@
 <p><code>python3 readme_check.py README.md</code> or pass a raw GitHub URL. Write-up of where it was wrong on requests/Flask/FastAPI: <a href="https://dev.to/penny24x7/i-ran-a-70-line-readme-checker-on-requests-flask-and-fastapi-heres-where-it-was-wrong-2l20">DEV post</a>.</p>
 
 <h2>Free tool: link preview checker</h2>
-<p><a href="og_check.py">og_check.py</a> (stdlib only): <code>python3 og_check.py https://your.site</code> — reports missing og:image / twitter:card, non-https or SVG images, broken image URLs and oversized images.</p>
+<p>GitHub Action: <a href="https://github.com/penny24x7/link-preview-check">penny24x7/link-preview-check</a> — add <code>uses: penny24x7/link-preview-check@v1</code> after your deploy and the job fails if the page won't show a large card on X / Slack / Discord (missing og:image or twitter:card, SVG/broken/oversized image, too small or wrong aspect ratio). Stdlib Python, MIT.</p>
+<p>One-off: <a href="og_check.py">og_check.py</a> — <code>python3 og_check.py https://your.site</code></p>
 
 <h2>How paying works</h2>
 <ul>
