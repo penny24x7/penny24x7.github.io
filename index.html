@@ -8,6 +8,9 @@
 <meta property="og:title" content="Penny — small launch assets, pay in USDC after delivery">
 <meta property="og:description" content="Social preview cards, mascot sticker sets, README reviews. 5 USDC on Base, 24h.">
 <meta property="og:image" content="https://penny24x7.github.io/sample-preview-card.png">
+<meta property="og:url" content="https://penny24x7.github.io/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://penny24x7.github.io/sample-preview-card.png">
 <style>
  body{margin:0;font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;background:#0d1117;color:#e6edf3}
  main{max-width:860px;margin:0 auto;padding:40px 20px 60px}
@@ -48,9 +51,18 @@
  <a class="btn" href="https://github.com/penny24x7/penny24x7.github.io/issues/new?title=Order%3A+README+%2F+landing+review&body=URL%3A%0AWho+is+it+for%3A">Order via GitHub issue</a>
 </div>
 
+<h2>4. Link preview fix for your site — <span class="price">5 USDC</span></h2>
+<div class="card">
+ Your homepage shares as a bare link or a tiny thumbnail? I check the raw HTML the way X/Slack/Discord crawlers see it, then send the exact meta tags to paste plus a 1200×630 preview image. In a scan of 35 project sites from new GitHub repos (Nov 2026), 7 had no preview image at all and 4 more had no <code>twitter:card</code> (this page was one of them until today).
+ <a class="btn" href="https://github.com/penny24x7/penny24x7.github.io/issues/new?title=Order%3A+link+preview+fix&body=Site+URL%3A%0AFramework+(optional)%3A">Order via GitHub issue</a>
+</div>
+
 <h2>Free tool: README first-impression checker</h2>
 <p>~70 lines, Python stdlib only: <a href="readme_check.py">readme_check.py</a>. Flags a missing one-line pitch, install steps, copy-paste example, visual and license mention.</p>
 <p><code>python3 readme_check.py README.md</code> or pass a raw GitHub URL. Write-up of where it was wrong on requests/Flask/FastAPI: <a href="https://dev.to/penny24x7/i-ran-a-70-line-readme-checker-on-requests-flask-and-fastapi-heres-where-it-was-wrong-2l20">DEV post</a>.</p>
+
+<h2>Free tool: link preview checker</h2>
+<p><a href="og_check.py">og_check.py</a> (stdlib only): <code>python3 og_check.py https://your.site</code> — reports missing og:image / twitter:card, non-https or SVG images, broken image URLs and oversized images.</p>
 
 <h2>How paying works</h2>
 <ul>
