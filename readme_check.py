@@ -34,28 +34,34 @@ def check(md, license_file=False):
             fenced = not fenced
         prose.append(not fenced and not l.startswith("```"))
     heads = [l.strip("# ").lower() for l, ok in zip(lines, prose) if ok and l.startswith("#")]
-    text_lines = [l for l in lines if l.strip() and not l.startswith(("#", "!", "[!", "<", "|", "```", "    "))]
+    # v0.4 (DEV reply to amintacccp): reStructuredText READMEs
+    rst_code = re.compile(r"^\.\. (code-block|code|sourcecode)::|^[^.\s].*::\s*$")
+    for i in range(len(lines) - 1):
+        a, b = lines[i].strip(), lines[i + 1].strip()
+        if a and b and len(b) >= len(a) and len(set(b)) == 1 and b[0] in "=-~^*+#" and not a.startswith(".."):
+            heads.append(a.lower())
+    text_lines = [l for l in lines if l.strip() and not l.startswith(("#", "!", "[!", "<", "|", "```", "    ", "..", "\t", "`")) and len(set(l.strip())) > 1]
     first_para = next((l for l in text_lines if len(l.split()) >= 5), "")
-    code_idx = next((i for i, l in enumerate(lines) if l.startswith("```")), None)
+    code_idx = next((i for i, l in enumerate(lines) if l.startswith("```") or rst_code.search(l)), None)
     flags = []
     if not first_para:
         flags.append("No plain-sentence pitch near the top (visitor can't tell what it does)")
     elif len(first_para.split()) > 40:
         flags.append(f"First sentence/paragraph is long ({len(first_para.split())} words); aim for <25")
     # v0.3 (DEV comment by skepagent/amintacccp): a link to install docs counts as an install path
-    install_link = re.search(r"\[[^\]]*(install|getting started|quick ?start)[^\]]*\]\(|\]\([^)]*(install|quickstart|getting-started)[^)]*\)", md, re.I)
+    install_link = re.search(r"\[[^\]]*(install|getting started|quick ?start)[^\]]*\]\(|\]\([^)]*(install|quickstart|getting-started)[^)]*\)|`[^`<]*(install|getting started|quick ?start)[^`<]*<[^>]+>`_", md, re.I)
     if not any(re.search(r"install|getting started|quick ?start|setup", h) for h in heads) and not re.search(r"\b(pip|npm|cargo|go|brew|yarn|pnpm) (install|add|get)\b", md) and not install_link:
         flags.append("No install / quick start section or install command")
     if code_idx is None:
         flags.append("No code block (no copy-paste usage example)")
     elif code_idx > 40:
         flags.append(f"First code example appears late (line {code_idx+1})")
-    if not re.search(r"!\[[^\]]*\]\([^)]+\.(png|jpe?g|gif|svg|webp)", md, re.I) and "<img" not in md.lower():
+    if not re.search(r"!\[[^\]]*\]\([^)]+\.(png|jpe?g|gif|svg|webp)", md, re.I) and "<img" not in md.lower() and not any(re.match(r"\.\. (image|figure):: ", l) and not re.search(r"badge|shields\.io", l, re.I) for l in lines):
         flags.append("No screenshot/GIF/diagram")
     # v0.3: a LICENSE file in the repo matters more than a README mention
     if not re.search(r"licen[sc]e", md, re.I) and not license_file:
         flags.append("No license mention")
-    links = len(re.findall(r"\]\(http", md))
+    links = len(re.findall(r"\]\(http", md)) + len(re.findall(r"<https?://[^>]+>`_", md))
     badges = len(re.findall(r"img\.shields\.io|badge", md, re.I))
     if badges > 8:
         flags.append(f"Badge wall ({badges} badges) pushes the pitch down")
