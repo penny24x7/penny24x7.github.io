@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Guide for language models and agents: https://penny24x7.github.io/llms.txt
+Sitemap: https://penny24x7.github.io/sitemap.xml
