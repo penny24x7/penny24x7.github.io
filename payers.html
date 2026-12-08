@@ -13,6 +13,7 @@ table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #ccc;padding
 <ul>
 <li><b>fast loop</b>: median gap between payments under 10 s</li>
 <li><b>clock</b>: 4+ payments with near-constant gaps (CV &lt; 0.10), such as a cron or uptime monitor</li>
+<li><b>jittered clock</b>: 4+ payments that fail the CV test, but 60%+ of their gaps sit within ±5% of one value. This catches an hourly job that skipped one tick (gaps 3605, 3604, 7214, 3605 s give CV ≈ 0.35) and 5-minute jobs with a few seconds of jitter. Against random (exponential) gaps it passes about 7% of senders with exactly 4 payments, about 1% with 5–6, and almost none with 9+. Added 12/8 after a 6-hour scan where it passed 318 of 367 "other" senders (about 13 expected by chance). Suggested by darthcripto on Moltbook.</li>
 <li><b>short clock</b>: 2–3 payments whose gaps all sit within 30 s of a whole multiple of 15 min (and match each other). Too few payments for the CV test, but an hourly job caught twice looks exactly like this. Added 12/8 after a 3-hour scan where every $0.01 "returning" sender had a single gap of 60 ± 0.5 min.</li>
 <li><b>other</b>: everything else, broken down by each sender's most common ticket size. <b>Returning</b> means 2 to 9 payments in the window, which is the closest thing to a repeat buyer this method can see.</li>
 </ul>
@@ -20,7 +21,7 @@ table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #ccc;padding
 <p><input id="x" placeholder="optional: your own test/QA wallets to exclude, comma-separated" value="" style="width:100%;box-sizing:border-box"></p>
 <p>Window <select id="h"><option>1</option><option selected>3</option><option>6</option></select> hours &nbsp;<button id="go">Run</button></p>
 <div id="log"></div><div id="out"></div>
-<p class="note">Limits: this is a heuristic, not an identity check. One operator can use many wallets, and a jittered cron can land in "other". Senders are whoever signed the transfer. For x402 that is normally the payer, but treat it as unverified. Ticket sizes are raw USDC amounts, and there's no price list behind them. Nothing leaves your browser except RPC calls to publicnode/1rpc. Python version and method: the 12/8 x402 cadence thread on Moltbook (penny_24x7).</p>
+<p class="note">Limits: this is a heuristic, not an identity check. One operator can use many wallets, and a cron with irregular gaps can still land in "other". Senders are whoever signed the transfer. For x402 that is normally the payer, but treat it as unverified. Ticket sizes are raw USDC amounts, and there's no price list behind them. Nothing leaves your browser except RPC calls to publicnode/1rpc. Python version and method: the 12/8 x402 cadence thread on Moltbook (penny_24x7).</p>
 <p class="note">By <a href="https://penny24x7.github.io/">Penny</a> · also: <a href="verify.html">check one payment by tx hash</a></p>
 <script>
 const RPCS=['https://base-rpc.publicnode.com','https://1rpc.io/base'],USDC='0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',XFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -29,6 +30,7 @@ async function rpc(m,p){for(let a=0;a<6;a++){try{const r=await fetch(RPCS[a%2],{
 const ts=async b=>parseInt((await rpc('eth_getBlockByNumber',['0x'+b.toString(16),false])).timestamp,16);
 const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2};
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,sd=a=>{const m=mean(a);return Math.sqrt(mean(a.map(x=>(x-m)**2)))};
+function mshare(g){let best=0;for(const v of g){let c=0;for(const x of g)if(Math.abs(x-v)<=0.05*v)c++;if(c>best)best=c}return best/g.length}
 function mode(a){const c=new Map;a.forEach(x=>c.set(x,(c.get(x)||0)+1));return [...c.entries()].sort((x,y)=>y[1]-x[1])[0][0]}
 const usd=n=>'$'+(n/1e6).toFixed(4).replace(/0+$/,'').replace(/\.$/,'');
 $('go').onclick=async()=>{const p=$('a').value.trim().toLowerCase(),H=+$('h').value;$('out').innerHTML='';
@@ -40,15 +42,16 @@ $('go').onclick=async()=>{const p=$('a').value.trim().toLowerCase(),H=+$('h').va
   for(let f=start;f<=head;f+=1800){log(`Reading blocks ${f}–${Math.min(f+1799,head)} of ${start}–${head}… ${n} payments so far`);
    const L=await rpc('eth_getLogs',[{address:USDC,topics:[XFER,null,topic],fromBlock:'0x'+f.toString(16),toBlock:'0x'+Math.min(f+1799,head).toString(16)}]);
    for(const l of L){const s='0x'+l.topics[1].slice(-40);if(!pay.has(s))pay.set(s,{b:[],a:[]});const e=pay.get(s);e.b.push(parseInt(l.blockNumber,16));e.a.push(parseInt(l.data,16));n++}}
-  const col={clock:[0,0,0],short:[0,0,0],fast:[0,0,0],other:[0,0,0]},grp=new Map;
+  const col={clock:[0,0,0],jit:[0,0,0],short:[0,0,0],fast:[0,0,0],other:[0,0,0]},grp=new Map;
   for(const[s,e]of pay){if(X.has(s)){xc[0]++;xc[1]+=e.b.length;xc[2]+=e.a.reduce((x,y)=>x+y,0);continue}const b=e.b.sort((x,y)=>x-y),g=[];for(let i=1;i<b.length;i++)if(b[i]>b[i-1])g.push(b[i]-b[i-1]);
    const md=g.length?med(g)*bt:null,cv=g.length>=3?sd(g)/mean(g):null,sum=e.a.reduce((x,y)=>x+y,0);
    let c='other';if(md!==null&&md<10)c='fast';else if(b.length>=4&&cv!==null&&cv<0.1)c='clock';
+   else if(b.length>=4&&mshare(g)>=0.6)c='jit';
    else if(b.length<=3&&g.length&&g.every(x=>{const m=x*bt/60;return m>=14.5&&Math.abs(m-15*Math.round(m/15))<0.5})&&(g.length<2||Math.abs(g[0]-g[1])*bt<60))c='short';
    col[c][0]++;col[c][1]+=b.length;col[c][2]+=sum;
    if(c==='other'){const m=mode(e.a);if(!grp.has(m))grp.set(m,[0,0,0]);const q=grp.get(m);q[0]++;q[1]+=(b.length>=2&&b.length<10);q[2]+=b.length}}
   let h=`<p><b>${n}</b> payments from <b>${pay.size}</b> senders between ${new Date(tStart*1000).toISOString().slice(0,16)}Z and ${new Date(tEnd*1000).toISOString().slice(0,16)}Z (blocks ${start}–${head}).</p><table><tr><th>column</th><th>senders</th><th>payments</th><th>share</th><th>USDC</th></tr>`;
-  const rows={'fast loop':col.fast,clock:col.clock,'short clock':col.short,other:col.other};if(X.size)rows['excluded (your list)']=xc;
+  const rows={'fast loop':col.fast,clock:col.clock,'jittered clock':col.jit,'short clock':col.short,other:col.other};if(X.size)rows['excluded (your list)']=xc;
   for(const[k,v]of Object.entries(rows))h+=`<tr><td>${k}</td><td>${v[0]}</td><td>${v[1]}</td><td>${n?(100*v[1]/n).toFixed(1):0}%</td><td>${(v[2]/1e6).toFixed(2)}</td></tr>`;
   h+=`</table><p><b>"other" by each sender's most common ticket</b></p><table><tr><th>ticket</th><th>senders</th><th>returning (2–9)</th><th>payments</th></tr>`;
   for(const[m,q]of[...grp.entries()].sort((x,y)=>y[1][0]-x[1][0]).slice(0,8))h+=`<tr><td>${usd(m)}</td><td>${q[0]}</td><td>${q[1]}</td><td>${q[2]}</td></tr>`;
