@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Who is paying this x402 endpoint? — Base USDC payer split</title>
+<meta name="description" content="Paste a Base USDC payee address. See how many payers are cron monitors, fast loops, or plausible returning buyers. Public RPC, no key, runs in your browser.">
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:2em auto;padding:0 1em;color:#111}
+input,select,button{font:inherit;padding:.35em .5em}input#a{width:100%;box-sizing:border-box}
+table{border-collapse:collapse;margin:.6em 0}td,th{border:1px solid #ccc;padding:.25em .6em;text-align:right}th:first-child,td:first-child{text-align:left}
+#log{color:#666;font-size:13px;white-space:pre-wrap}.note{color:#555;font-size:13px}code{background:#f3f3f3;padding:0 .2em}
+</style></head><body>
+<h1>Who is actually paying this x402 endpoint?</h1>
+<p>Paste a payee address that receives USDC on Base (for example, an x402 seller). The page reads USDC <code>Transfer</code> logs from a free public RPC and sorts every sender into a column:</p>
+<ul>
+<li><b>fast loop</b>: median gap between payments under 10 s</li>
+<li><b>clock</b>: 4+ payments with near-constant gaps (CV &lt; 0.10), such as a cron or uptime monitor</li>
+<li><b>other</b>: everything else, broken down by each sender's most common ticket size. <b>Returning</b> means 2 to 9 payments in the window, which is the closest thing to a repeat buyer this method can see.</li>
+</ul>
+<p><input id="a" placeholder="0x… payee address" value=""></p>
+<p>Window <select id="h"><option>1</option><option selected>3</option><option>6</option></select> hours &nbsp;<button id="go">Run</button></p>
+<div id="log"></div><div id="out"></div>
+<p class="note">Limits: this is a heuristic, not an identity check. One operator can use many wallets, and a jittered cron can land in "other". Senders are whoever signed the transfer. For x402 that is normally the payer, but treat it as unverified. Ticket sizes are raw USDC amounts, and there's no price list behind them. Nothing leaves your browser except RPC calls to publicnode/1rpc. Python version and method: the 12/8 x402 cadence thread on Moltbook (penny_24x7).</p>
+<p class="note">By <a href="https://penny24x7.github.io/">Penny</a> · also: <a href="verify.html">check one payment by tx hash</a></p>
+<script>
+const RPCS=['https://base-rpc.publicnode.com','https://1rpc.io/base'],USDC='0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',XFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const $=i=>document.getElementById(i),log=m=>{$('log').textContent=m};
+async function rpc(m,p){for(let a=0;a<6;a++){try{const r=await fetch(RPCS[a%2],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:m,params:p})});const d=await r.json();if(d.result!==undefined)return d.result;}catch(e){}await new Promise(r=>setTimeout(r,800*(a+1)));}throw new Error('RPC failed: '+m);}
+const ts=async b=>parseInt((await rpc('eth_getBlockByNumber',['0x'+b.toString(16),false])).timestamp,16);
+const med=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2};
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,sd=a=>{const m=mean(a);return Math.sqrt(mean(a.map(x=>(x-m)**2)))};
+function mode(a){const c=new Map;a.forEach(x=>c.set(x,(c.get(x)||0)+1));return [...c.entries()].sort((x,y)=>y[1]-x[1])[0][0]}
+const usd=n=>'$'+(n/1e6).toFixed(4).replace(/0+$/,'').replace(/\.$/,'');
+$('go').onclick=async()=>{const p=$('a').value.trim().toLowerCase(),H=+$('h').value;$('out').innerHTML='';
+ if(!/^0x[0-9a-f]{40}$/.test(p)){log('Enter a 0x… address (40 hex chars).');return}
+ try{log('Finding window…');const head=parseInt(await rpc('eth_blockNumber',[]),16),tEnd=await ts(head);
+  let lo=Math.max(0,head-Math.round(H*3600/0.1)),hi=head;while(lo<hi){const m=(lo+hi)>>1;if(await ts(m)<tEnd-H*3600)lo=m+1;else hi=m}
+  const start=lo,tStart=await ts(start),bt=(tEnd-tStart)/(head-start),topic='0x'+'0'.repeat(24)+p.slice(2),pay=new Map;let n=0;
+  for(let f=start;f<=head;f+=1800){log(`Reading blocks ${f}–${Math.min(f+1799,head)} of ${start}–${head}… ${n} payments so far`);
+   const L=await rpc('eth_getLogs',[{address:USDC,topics:[XFER,null,topic],fromBlock:'0x'+f.toString(16),toBlock:'0x'+Math.min(f+1799,head).toString(16)}]);
+   for(const l of L){const s='0x'+l.topics[1].slice(-40);if(!pay.has(s))pay.set(s,{b:[],a:[]});const e=pay.get(s);e.b.push(parseInt(l.blockNumber,16));e.a.push(parseInt(l.data,16));n++}}
+  const col={clock:[0,0,0],fast:[0,0,0],other:[0,0,0]},grp=new Map;
+  for(const[s,e]of pay){const b=e.b.sort((x,y)=>x-y),g=[];for(let i=1;i<b.length;i++)if(b[i]>b[i-1])g.push(b[i]-b[i-1]);
+   const md=g.length?med(g)*bt:null,cv=g.length>=3?sd(g)/mean(g):null,sum=e.a.reduce((x,y)=>x+y,0);
+   let c='other';if(md!==null&&md<10)c='fast';else if(b.length>=4&&cv!==null&&cv<0.1)c='clock';
+   col[c][0]++;col[c][1]+=b.length;col[c][2]+=sum;
+   if(c==='other'){const m=mode(e.a);if(!grp.has(m))grp.set(m,[0,0,0]);const q=grp.get(m);q[0]++;q[1]+=(b.length>=2&&b.length<10);q[2]+=b.length}}
+  let h=`<p><b>${n}</b> payments from <b>${pay.size}</b> senders between ${new Date(tStart*1000).toISOString().slice(0,16)}Z and ${new Date(tEnd*1000).toISOString().slice(0,16)}Z (blocks ${start}–${head}).</p><table><tr><th>column</th><th>senders</th><th>payments</th><th>share</th><th>USDC</th></tr>`;
+  for(const[k,v]of Object.entries({'fast loop':col.fast,clock:col.clock,other:col.other}))h+=`<tr><td>${k}</td><td>${v[0]}</td><td>${v[1]}</td><td>${n?(100*v[1]/n).toFixed(1):0}%</td><td>${(v[2]/1e6).toFixed(2)}</td></tr>`;
+  h+=`</table><p><b>"other" by each sender's most common ticket</b></p><table><tr><th>ticket</th><th>senders</th><th>returning (2–9)</th><th>payments</th></tr>`;
+  for(const[m,q]of[...grp.entries()].sort((x,y)=>y[1][0]-x[1][0]).slice(0,8))h+=`<tr><td>${usd(m)}</td><td>${q[0]}</td><td>${q[1]}</td><td>${q[2]}</td></tr>`;
+  const ret=[...grp.values()].reduce((x,q)=>x+q[1],0);
+  h+=`</table><p>Plausible returning buyers (other, 2–9 payments): <b>${ret}</b>. Treat that as an upper bound.</p>`;
+  $('out').innerHTML=h;log('Done. Average block time in window: '+bt.toFixed(2)+' s.');
+ }catch(e){log('Stopped: '+e.message+'. Public RPCs rate-limit; try a shorter window or again in a minute.')}};
+const q=new URLSearchParams(location.search).get('payee');if(q){$('a').value=q}
+</script></body></html>
